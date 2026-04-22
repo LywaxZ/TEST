@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Pile ou Face 1v1</title>
+
+<style>
+body {
+  font-family: Arial;
+  text-align: center;
+  background: #0d0e0d;
+  color: white;
+}
+button {
+  padding: 12px 20px;
+  margin: 10px;
+  font-size: 18px;
+  cursor: pointer;
+}
+#countdown {
+  font-size: 40px;
+  margin-top: 20px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Pile ou Face 1v1</h1>
+
+<button onclick="createRoom()">Créer une partie</button>
+<button onclick="joinRoom()">Rejoindre</button>
+
+<p id="status"></p>
+<p id="roomDisplay"></p>
+
+<hr>
+
+<button onclick="playChoice('pile')">Pile</button>
+<button onclick="playChoice('face')">Face</button>
+
+<p id="countdown"></p>
+<p id="result"></p>
+
+<script type="module">
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.12.1/firebase-app.js";
+import { getDatabase, ref, set, onValue, get, update } from "https://www.gstatic.com/firebasejs/12.12.1/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "TA_CLE",
+  authDomain: "pile-ou-face-1v1.firebaseapp.com",
+  databaseURL: "https://pile-ou-face-1v1-default-rtdb.firebaseio.com",
+  projectId: "pile-ou-face-1v1",
+  storageBucket: "pile-ou-face-1v1.firebasestorage.app",
+  messagingSenderId: "431262043638",
+  appId: "1:431262043638:web:177104ec34e114f59dcbd7"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+let playerId = "player_" + Math.floor(Math.random() * 10000);
+let playerName = "";
+let roomId = null;
+let gameStarted = false;
+
+// 🎯 Générer code room
+function generateRoomId() {
+  return Math.random().toString(36).substring(2, 8);
+}
+
+// 👤 Demander pseudo
+function askPseudo() {
+  let name = prompt("Choisis ton pseudo :");
+
+  while (!name || name.trim() === "") {
+    name = prompt("Pseudo obligatoire !");
+  }
+
+  return name;
+}
+
+// ✅ CRÉER ROOM
+window.createRoom = async function() {
+  playerName = askPseudo();
+  roomId = generateRoomId();
+
+  await set(ref(db, 'rooms/' + roomId), {
+    player1: {
+      id: playerId,
+      name: playerName
+    },
+    player2: null,
+    choices: {},
+    result: ""
+  });
+
+  document.getElementById("status").textContent = "Tu es Player 1 (" + playerName + ")";
+  document.getElementById("roomDisplay").textContent = "Code: " + roomId;
+
+  listenGame();
+}
+
+// ✅ REJOINDRE ROOM
+window.joinRoom = async function() {
+  playerName = askPseudo();
+  roomId = prompt("Entre le code de la room");
+
+  if (!roomId) return;
+
+  const snapshot = await get(ref(db, 'rooms/' + roomId));
+
+  if (!snapshot.exists()) {
+    alert("Room introuvable !");
+    return;
+  }
+
+  let data = snapshot.val();
+
+  if (!data.player2) {
+    await update(ref(db, 'rooms/' + roomId), {
+      player2: {
+        id: playerId,
+        name: playerName
+      }
+    });
+
+    document.getElementById("status").textContent = "Tu es Player 2 (" + playerName + ")";
+    document.getElementById("roomDisplay").textContent = "Code: " + roomId;
+  } else {
+    alert("Room pleine !");
+    return;
+  }
+
+  listenGame();
+}
+
+// ✅ JOUER
+window.playChoice = async function(choice) {
+  if (!roomId) {
+    alert("Tu n'es pas dans une partie !");
+    return;
+  }
+
+  const snapshot = await get(ref(db, 'rooms/' + roomId));
+  const data = snapshot.val();
+
+  if (!data) return;
+
+  const isPlayer =
+    (data.player1 && data.player1.id === playerId) ||
+    (data.player2 && data.player2.id === playerId);
+
+  if (!isPlayer) {
+    alert("Tu n'es pas dans cette partie !");
+    return;
+  }
+
+  await set(ref(db, 'rooms/' + roomId + '/choices/' + playerId), choice);
+}
+
+// 👂 ÉCOUTER
+function listenGame() {
+  onValue(ref(db, 'rooms/' + roomId), (snapshot) => {
+    const data = snapshot.val();
+    if (!data) return;
+
+    const choices = data.choices || {};
+    const players = Object.keys(choices);
+
+    if (players.length === 2 && !gameStarted) {
+      gameStarted = true;
+      startCountdown(choices, data);
+    }
+  });
+}
+
+// ⏳ COMPTE À REBOURS
+function startCountdown(choices, data) {
+  let count = 3;
+  const el = document.getElementById("countdown");
+
+  let timer = setInterval(() => {
+    el.textContent = count;
+    count--;
+
+    if (count < 0) {
+      clearInterval(timer);
+      resolveGame(choices, data);
+    }
+  }, 800);
+}
+
+// 🎲 RÉSULTAT AVEC PSEUDOS
+async function resolveGame(choices, data) {
+  let random = Math.random() < 0.5 ? 'pile' : 'face';
+
+  let resultText = "Résultat: " + random + " | ";
+
+  for (let player in choices) {
+    let name = "???";
+
+    if (data.player1?.id === player) name = data.player1.name;
+    if (data.player2?.id === player) name = data.player2.name;
+
+    resultText += name + ": " + choices[player] + " ";
+  }
+
+  document.getElementById("result").textContent = resultText;
+
+  await update(ref(db, 'rooms/' + roomId), {
+    result: random
+  });
+}
+
+</script>
+
+</body>
+</html>
